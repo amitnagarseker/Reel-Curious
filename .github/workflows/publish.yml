@@ -1,0 +1,61 @@
+# Refreshes the library from YouTube every 6 hours and publishes the public folder to GitHub Pages.
+name: Refresh and publish
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # Windows, because refresh.ps1 is written and tested for Windows PowerShell.
+    runs-on: windows-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that the privacy page has a contact
+        shell: powershell
+        run: |
+          if (Select-String -Path public\privacy.html -Pattern 'ADD YOUR CONTACT' -Quiet) {
+            Write-Host '::error file=public/privacy.html::Replace ADD YOUR CONTACT with an email address or contact page, then commit.'
+            exit 1
+          }
+
+      # If YouTube cannot be reached, the last good library is published again.
+      - name: Refresh the library
+        continue-on-error: true
+        shell: powershell
+        run: .\refresh.ps1
+
+      - name: Save the refreshed library
+        continue-on-error: true
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data/videos.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Refresh library"
+          git push
+
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: public
+      - id: deploy
+        uses: actions/deploy-pages@v5
