@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reel Curious</title>
+<meta name="description" content="Documentaries for curious teens: science, history, geography, sports and learning, playable on the page.">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta property="og:title" content="Reel Curious">
+<meta property="og:description" content="Documentaries for curious teens, all in one place.">
+<meta property="og:type" content="website">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.youtube.com; frame-src https://www.youtube-nocookie.com https://www.youtube.com; img-src 'self' data: https://i.ytimg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'none'; form-action 'self'">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to videos</a>
+<header>
+  <div class="bar">
+    <a class="logo" href="#/"><svg viewBox="0 0 40 28" aria-hidden="true"><path d="M0 0h40v28H0zM5 5v18h30V5z" fill-rule="evenodd"/><path d="M16 9v10l9-5z"/></svg>Reel Curious</a>
+    <form id="find" role="search">
+      <label class="hide" for="q">Search documentaries</label>
+      <input id="q" type="search" placeholder="Search volcanoes, cricket, black holes" autocomplete="off">
+      <button id="go">Search</button>
+    </form>
+    <a class="mine" href="#/mine">My list <b id="count">0</b></a>
+  </div>
+  <nav id="nav" aria-label="Subjects"></nav>
+</header>
+<main id="main" tabindex="-1"><p class="wait">Loading the library</p></main>
+<footer>
+  <div class="in">
+    <p><strong>Reel Curious</strong> gathers documentaries from publishers and educators we trust. Every video plays from its publisher's own YouTube channel.</p>
+    <p>New uploads are filtered automatically, and no filter is perfect. If something feels wrong, stop watching and tell a parent or teacher.</p>
+    <div><p><a href="privacy.html">Privacy and reporting a video</a></p><p id="fresh"></p></div>
+  </div>
+</footer>
+<div id="say" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>

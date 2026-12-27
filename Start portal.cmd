@@ -1,0 +1,4 @@
+@echo off
+title Reel Curious portal
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0server.ps1" -Open
+pause
