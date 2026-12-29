@@ -8,6 +8,12 @@ $out    = Join-Path $outDir 'videos.json'
 $utf8   = New-Object Text.UTF8Encoding($false)
 if (-not (Test-Path $outDir)) { New-Item -ItemType Directory $outDir | Out-Null }
 
+# The site opens with lite.json: the same library without the long descriptions, about a third of the download.
+function Save-Lite($lib) {
+  $lite = [pscustomobject]@{ updated = $lib.updated; channels = @($lib.channels | Select-Object name); picks = @($lib.picks); videos = @($lib.videos | Select-Object id, t, c, s, p, v, k) }
+  [IO.File]::WriteAllText((Join-Path $outDir 'lite.json'), ($lite | ConvertTo-Json -Depth 5 -Compress), $utf8)
+}
+
 # Only one refresh at a time.
 $mutex = New-Object Threading.Mutex($false, 'ReelCuriousPortalRefresh')
 if (-not $mutex.WaitOne(0)) { 'A refresh is already running.'; exit 0 }
@@ -137,7 +143,7 @@ $outPicks = @(foreach ($p in $picks) {
   else { "Pick unavailable: $($p.id) $($p.t) ($($a.code))" | Write-Host }
 })
 
-if ($all.Count -lt 20) { 'YouTube could not be reached. Keeping the existing library.'; exit 1 }
+if ($all.Count -lt 20) { if ($old) { Save-Lite $old }; 'YouTube could not be reached. Keeping the existing library.'; exit 1 }
 
 $json = [pscustomobject]@{
   updated = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
@@ -148,6 +154,7 @@ $json = [pscustomobject]@{
 $tmp = "$out.tmp"
 [IO.File]::WriteAllText($tmp, $json, $utf8)
 Move-Item $tmp $out -Force
+Save-Lite (Read-Json $out)
 "Library updated: $($all.Count) videos, $($outPicks.Count) picks, $live of $($channels.Count) channels live, $blocked not playable."
 if ($stale.Count) { "Using saved copies for: $($stale -join ', ')" }
 if ($missing.Count) { "No videos yet, will retry next time: $($missing -join ', ')" }
