@@ -9,8 +9,9 @@ $utf8   = New-Object Text.UTF8Encoding($false)
 if (-not (Test-Path $outDir)) { New-Item -ItemType Directory $outDir | Out-Null }
 
 # The site opens with lite.json: the same library without the long descriptions, about a third of the download.
+# It also names the blocked videos, so that they disappear from saved lists and watch histories too.
 function Save-Lite($lib) {
-  $lite = [pscustomobject]@{ updated = $lib.updated; channels = @($lib.channels | Select-Object name); picks = @($lib.picks); videos = @($lib.videos | Select-Object id, t, c, s, p, v, k) }
+  $lite = [pscustomobject]@{ updated = $lib.updated; channels = @($lib.channels | Select-Object name); picks = @($lib.picks); videos = @($lib.videos | Select-Object id, t, c, s, p, v, k); blocked = @($filter.blockedVideos) }
   [IO.File]::WriteAllText((Join-Path $outDir 'lite.json'), ($lite | ConvertTo-Json -Depth 5 -Compress), $utf8)
 }
 

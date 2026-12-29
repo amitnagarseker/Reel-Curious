@@ -32,9 +32,14 @@ const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem('bp.' + k)) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem('bp.' + k, JSON.stringify(v)); } catch {} }
 };
-const kept = k => store.get(k, []).filter(x => x && /^[\w-]{11}$/.test(x.id)).map(x => ({ ...x, ...byId[x.id] }));
+const real = v => v && /^[\w-]{11}$/.test(v.id) && Object.hasOwn(SUBJECTS, v.s) && !lib.blocked?.includes(v.id);
+const kept = k => store.get(k, []).filter(real).map(x => ({ ...x, ...byId[x.id] }));
 const brief = v => ({ id: v.id, t: v.t, c: v.c, s: v.s, l: v.l, d: v.d });
 let progress = store.get('progress', {});
+// Every video watched for more than a few seconds, newest first. Videos that have since left the library stay in it.
+const watched = () => Object.entries(progress).map(([id, p]) => ({ p, v: byId[id] || p?.v })).filter(x => x.p?.d && real(x.v)).sort((a, b) => b.p.at - a.p.at);
+const find = id => byId[id] || kept('list').find(x => x.id === id) || watched().find(x => x.v.id === id)?.v;
+const over = p => p.t / p.d >= .95;
 
 const age = v => Math.max(1, (Date.now() - Date.parse(v.p)) / DAY);
 const heat = v => v.v / age(v);
@@ -49,11 +54,12 @@ const topics = s => Object.entries(SUBJECTS[s].topics).map(([name, re]) => { con
 
 const mark = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-5-6 5z"/></svg>';
 const saved = id => store.get('list', []).some(x => x.id === id);
+const left = p => over(p) ? 'Finished' : `${Math.max(1, Math.round((p.d - p.t) / 60))} min left`;
 const card = (v, info) => {
   const p = progress[v.id];
   return `<article class="card"><div class="pic"><img src="${thumb(v.id)}" alt="" loading="lazy" decoding="async">${v.l ? `<span class="tag">${esc(mins(v.l))}</span>` : ''}${p?.d ? `<span class="done" style="width:${Math.min(100, p.t / p.d * 100)}%"></span>` : ''}</div>
-  <h3><a href="#/watch/${esc(v.id)}">${esc(clean(v.t))}</a></h3><p>${esc(v.c)}${v.p ? ' · ' + (info === 'views' ? short.format(v.v) + ' views' : ago(v)) : ''}</p>${v.l && v.d ? `<p class="d">${esc(v.d)}</p>` : ''}
-  <button class="save" data-save="${esc(v.id)}" aria-pressed="${saved(v.id)}" aria-label="Save ${esc(clean(v.t))} to my list">${mark}</button></article>`;
+  <h3><a href="#/watch/${esc(v.id)}">${esc(clean(v.t))}</a></h3><p>${esc(v.c)}${info === 'history' ? ' · ' + left(p) : v.p ? ' · ' + (info === 'views' ? short.format(v.v) + ' views' : ago(v)) : ''}</p>${v.l && v.d ? `<p class="d">${esc(v.d)}</p>` : ''}
+  <button class="save" data-save="${esc(v.id)}" aria-pressed="${saved(v.id)}" aria-label="Save ${esc(clean(v.t))} to my list">${mark}</button>${info === 'history' ? `<button class="drop" data-drop="${esc(v.id)}" aria-label="Remove ${esc(clean(v.t))} from watched videos">Remove</button>` : ''}</article>`;
 };
 const arrow = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
 const row = (l, i) => l.length ? `<div class="rail"><div class="row">${l.map(v => card(v, i)).join('')}</div><button class="go prev" data-by="-1" aria-label="Scroll back">${arrow}</button><button class="go" data-by="1" aria-label="Scroll on">${arrow}</button></div>` : '';
@@ -74,9 +80,9 @@ const tiles = s => {
 function home() {
   const day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / DAY);
   const long = lib.picks.filter(v => v.l.length > 5 || parseInt(v.l) >= 35), h = long[(day * 7) % long.length];
-  const going = Object.entries(progress).filter(([, p]) => p.d && p.t > 20 && p.t / p.d < .95).sort((a, b) => b[1].at - a[1].at).map(([id, p]) => byId[id] || p.v).filter(Boolean).slice(0, 8);
+  const going = watched().filter(x => x.p.t > 20 && !over(x.p)).map(x => x.v).slice(0, 8);
   return `<section class="hero"><img src="https://i.ytimg.com/vi_webp/${h.id}/maxresdefault.webp" data-alt="${thumb(h.id, 'hqdefault')}" alt="" fetchpriority="high"><div class="in"><p>Today's pick in ${SUBJECTS[h.s].name.toLowerCase()} · ${esc(mins(h.l))} · ${esc(h.c)}</p><h1>${esc(h.t)}</h1><p>${esc(h.d)}</p><div class="acts"><a class="btn play" href="#/watch/${h.id}">Watch now</a><button data-save="${h.id}" data-text aria-pressed="${saved(h.id)}">${saved(h.id) ? 'Saved' : 'Save for later'}</button></div></div></section>`
-    + (going.length ? band('Keep watching', row(going), { link: '<button class="plain" data-clear>Clear</button>' }) : '')
+    + (going.length ? band('Keep watching', row(going), { link: '<a href="#/watched">All watched</a>' }) : '')
     + band('Trending across every subject', row(Object.keys(SUBJECTS).flatMap(s => trending(s, 2, 1)).sort((a, b) => heat(b) - heat(a))), { line: 'New uploads picking up the most views per day.' })
     + Object.entries(SUBJECTS).map(([s, x]) => band(x.name, row(mix(s)), { c: s, line: x.line, link: `<a href="#/${s}">All of ${x.name.toLowerCase()}</a>` })).join('');
 }
@@ -120,6 +126,18 @@ function mine() {
   return (l.length ? listing('My list', 'Saved in this browser only.', l) : `<div class="none"><h1>My list</h1><p style="margin-top:12px">Tap the bookmark on any video to keep it here for later.</p><a class="btn" href="#/">Find something to watch</a></div>`) + (withNotes.length ? band('Videos with your notes', grid(withNotes)) : '');
 }
 
+// Watched videos grouped by day, like the history on YouTube.
+function past() {
+  const l = watched(), days = new Map(), midnight = new Date().setHours(0, 0, 0, 0);
+  if (!l.length) return `<div class="none"><h1>Watched videos</h1><p style="margin-top:12px">Videos you watch will show up here, so you can find them again.</p><a class="btn" href="#/">Find something to watch</a></div>`;
+  for (const { v, p } of l) {
+    const n = Math.round((midnight - new Date(p.at).setHours(0, 0, 0, 0)) / DAY), at = new Date(p.at);
+    const name = n < 1 ? 'Today' : n < 2 ? 'Yesterday' : at.toLocaleDateString('en-GB', n < 7 ? { weekday: 'long' } : { day: 'numeric', month: 'long', ...(at.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+    days.set(name, [...(days.get(name) || []), v]);
+  }
+  return `<section class="band"><div class="in"><div class="title head"><h1>Watched videos</h1><button data-clear>Clear all</button><p>${l.length === 1 ? '1 video' : l.length + ' videos'}, kept in this browser only.</p></div>${[...days].map(([name, vs]) => `<h2 class="sub">${name}</h2>${grid(vs, 'history')}`).join('')}</div></section>`;
+}
+
 const clock = s => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
 function related(v) {
   const res = Object.values(SUBJECTS[v.s]?.topics || {}).filter(r => r.test(v.t));
@@ -127,7 +145,7 @@ function related(v) {
 }
 const about = v => v.d ? esc(v.d) + (v.l ? '' : '…') : '';
 function watch(id) {
-  const v = byId[id] || kept('list').find(x => x.id === id);
+  const v = find(id);
   if (!v) return '<div class="none"><h1>That video has left the library</h1><a class="btn" href="#/">Back to the start</a></div>';
   return `<div class="in watch"><div><div class="stage" id="stage"><div id="yt"></div></div><h1>${esc(clean(v.t))}</h1>
   <p class="meta"><a href="#/${v.s}">${SUBJECTS[v.s].name}</a> · ${esc(v.c)}${v.p ? ` · ${short.format(v.v)} views · ${ago(v)}` : v.l ? ' · ' + esc(mins(v.l)) : ''}</p>
@@ -147,7 +165,7 @@ const loadApi = () => api ||= new Promise((ok, no) => {
 });
 const now = () => { try { return player?.getCurrentTime?.() || 0; } catch { return 0; } };
 function keep(v) {
-  try { const t = now(), d = player.getDuration(); if (d && t > 5) { progress[v.id] = { t, d, at: Date.now(), v: brief(v) }; const e = Object.entries(progress).sort((a, b) => b[1].at - a[1].at).slice(0, 100); progress = Object.fromEntries(e); store.set('progress', progress); } } catch {}
+  try { const t = now(), d = player.getDuration(); if (d && t > 5) { progress = store.get('progress', progress); progress[v.id] = { t, d, at: Date.now(), v: brief(v) }; const e = Object.entries(progress).sort((a, b) => b[1].at - a[1].at).slice(0, 300); progress = Object.fromEntries(e); store.set('progress', progress); } } catch {}
 }
 function stop() { clearInterval(ticker); try { player?.destroy(); } catch {} player = null; }
 function panel(title, v, extra = '') {
@@ -156,13 +174,13 @@ function panel(title, v, extra = '') {
   st.innerHTML = `<div class="msg"><h2>${title}</h2><div class="acts" style="margin:0;justify-content:center">${n ? `<a class="btn play" href="#/watch/${n.id}">Watch next: ${esc(clean(n.t).slice(0, 48))}</a>` : ''}${extra}</div></div>`;
 }
 async function start(id) {
-  const v = byId[id] || kept('list').find(x => x.id === id); if (!v) return;
+  const v = find(id); if (!v) return;
   drawNotes(id);
   const mineNow = location.hash;
   const again = '<button data-again>Try again</button>';
   try { await loadApi(); } catch { if (location.hash === mineNow) panel('YouTube did not load. Check your connection.', v, again); return; }
   if (location.hash !== mineNow || !$('#yt')) return;
-  const p = progress[id], from = p && p.t / p.d < .95 ? Math.floor(p.t) : 0;
+  const p = progress[id], from = p && !over(p) ? Math.floor(p.t) : 0;
   player = new YT.Player('yt', { host: 'https://www.youtube-nocookie.com', videoId: id, playerVars: { autoplay: 1, rel: 0, playsinline: 1, iv_load_policy: 3, start: from, origin: location.origin },
     events: {
       onReady: () => { const f = $('#stage iframe'); if (f) f.title = v.t; ticker = setInterval(() => keep(v), 5000); },
@@ -182,11 +200,11 @@ function route(first) {
   stop();
   if (first !== true && here !== null) { spots[here] = { y: scrollY, x: [...document.querySelectorAll('.row')].map(r => r.scrollLeft) }; moves++; }
   const [a = '', b = '', c = ''] = location.hash.replace(/^#\/?/, '').split('/').map(x => { try { return decodeURIComponent(x); } catch { return x; } });
-  const isS = Object.hasOwn(SUBJECTS, a), v = a === 'watch' && byId[b];
+  const isS = Object.hasOwn(SUBJECTS, a), v = a === 'watch' && find(b);
   $('#nav').innerHTML = `<a class="home" href="#/" ${a ? '' : 'aria-current="page"'}>Home</a>` + Object.entries(SUBJECTS).map(([s, x]) => `<a href="#/${s}" style="--c:var(--${s})" ${s === a || (a === 'topic' && s === b) || v?.s === s ? 'aria-current="page"' : ''}>${x.name}</a>`).join('');
   $('#q').value = a === 'search' ? b : '';
-  main.innerHTML = isS ? subject(a) : a === 'topic' && Object.hasOwn(SUBJECTS, b) ? topic(b, c) : a === 'watch' ? watch(b) : a === 'search' ? (b ? search(b) : explore()) : a === 'mine' ? mine() : home();
-  document.title = (v ? clean(v.t) + ' – ' : isS ? SUBJECTS[a].name + ' – ' : '') + 'Reel Curious';
+  main.innerHTML = isS ? subject(a) : a === 'topic' && Object.hasOwn(SUBJECTS, b) ? topic(b, c) : a === 'watch' ? watch(b) : a === 'search' ? (b ? search(b) : explore()) : a === 'mine' ? mine() : a === 'watched' ? past() : home();
+  document.title = (v ? clean(v.t) + ' – ' : isS ? SUBJECTS[a].name + ' – ' : a === 'watched' ? 'Watched videos – ' : '') + 'Reel Curious';
   // YouTube answers with a tiny grey image when a large thumbnail does not exist.
   const h = $('.hero img'); if (h) { const swap = () => { if (h.src !== h.dataset.alt) h.src = h.dataset.alt; }; h.onerror = swap; h.onload = () => { if (h.naturalWidth < 200) swap(); }; }
   document.body.dataset.page = a || 'home';
@@ -211,18 +229,22 @@ document.addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   const d = t.dataset;
   if (d.save) {
-    let l = store.get('list', []); const on = !l.some(x => x.id === d.save), v = byId[d.save];
+    let l = store.get('list', []); const on = !l.some(x => x.id === d.save), v = find(d.save);
     l = on && v ? [brief(v), ...l] : l.filter(x => x.id !== d.save); store.set('list', l);
     document.querySelectorAll('[data-save]').forEach(b => { if (b.dataset.save !== d.save) return; b.setAttribute('aria-pressed', on); if ('text' in b.dataset) b.textContent = on ? 'Saved' : 'Save for later'; });
     count(); say(on ? 'Saved to your list' : 'Removed from your list');
   } else if (d.by) { const r = t.parentElement.firstElementChild; r.scrollBy({ left: d.by * r.clientWidth * .8, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); }
   else if (d.more) { const box = t.previousElementSibling, id = t.closest('section').id; more.add(d.more); route(true); document.querySelectorAll('#' + id + ' .card h3 a')[box.children.length]?.focus({ preventScroll: true }); }
   else if (d.jump) document.getElementById(d.jump)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
-  else if ('clear' in d) { progress = {}; store.set('progress', progress); route(true); say('Watch history cleared'); }
+  else if (d.drop) { progress = store.get('progress', progress); delete progress[d.drop]; store.set('progress', progress); route(true); main.focus({ preventScroll: true }); say('Removed from watched videos'); }
+  else if ('clear' in d) {
+    if (!('sure' in d)) { d.sure = ''; t.textContent = 'Tap again to clear'; setTimeout(() => { delete d.sure; t.textContent = 'Clear all'; }, 4000); return; }
+    progress = {}; store.set('progress', progress); route(true); main.focus({ preventScroll: true }); say('Watched videos cleared');
+  }
   else if ('back' in d) { if (moves) history.back(); else location.hash = '#/' + (byId[location.hash.split('/')[2]]?.s || ''); }
   else if ('share' in d) { if (navigator.share) navigator.share({ title: document.title, url: location.href }).catch(() => {}); else navigator.clipboard?.writeText(location.href).then(() => say('Link copied'), () => say('Copy the link from the address bar')); }
   else if ('only' in d) { only = d.only; route(true); }
-  else if ('again' in d) { const id = location.hash.split('/')[2]; if (progress[id] && progress[id].t / progress[id].d >= .95) delete progress[id]; $('#stage').innerHTML = '<div id="yt"></div>'; start(id); }
+  else if ('again' in d) { const id = location.hash.split('/')[2]; if (progress[id] && over(progress[id])) progress[id].t = 0; $('#stage').innerHTML = '<div id="yt"></div>'; start(id); }
   else if ('at' in d) { try { player.seekTo(+d.at, true); player.playVideo(); $('#stage').scrollIntoView({ block: 'nearest' }); } catch {} }
   else if ('del' in d) { const id = location.hash.split('/')[2], n = store.get('notes', {}); n[id].splice(+d.del, 1); if (!n[id].length) delete n[id]; store.set('notes', n); drawNotes(id); }
 });
